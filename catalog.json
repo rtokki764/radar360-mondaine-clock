@@ -1,0 +1,34 @@
+[
+  {
+    "name": "stock-radar360",
+    "version": "0.4.42",
+    "title": "순정 Radar 360 (항공기 레이더)",
+    "file": "stock/radar360_stock_0.4.42_app.bin",
+    "url": "https://raw.githubusercontent.com/rtokki764/radar360-mondaine-clock/main/stock/radar360_stock_0.4.42_app.bin",
+    "notes": "Original GeekMagic Radar 360 app image (no NVS/Wi-Fi data)"
+  },
+  {
+    "name": "mondaine-sbb",
+    "version": "1.0.0",
+    "title": "몬데인 SBB CFF FFS 스위스 철도 시계",
+    "file": "firmwares/mondaine-sbb-v1.0.0.bin",
+    "url": "https://raw.githubusercontent.com/rtokki764/radar360-mondaine-clock/main/firmwares/mondaine-sbb-v1.0.0.bin",
+    "notes": "Classic Mondaine Stop2Go dial with GitHub Pull OTA"
+  },
+  {
+    "name": "christmas-flat",
+    "version": "1.1.0",
+    "title": "크리스마스 시계 (플랫 일러스트)",
+    "file": "firmwares/christmas-flat-v1.1.0.bin",
+    "url": "https://raw.githubusercontent.com/rtokki764/radar360-mondaine-clock/main/firmwares/christmas-flat-v1.1.0.bin",
+    "notes": "Pastel mint flat Christmas dial with falling snow"
+  },
+  {
+    "name": "christmas-3d",
+    "version": "1.2.0",
+    "title": "3D 페이퍼크래프트 크리스마스 시계",
+    "file": "firmwares/christmas-3d-v1.2.0.bin",
+    "url": "https://raw.githubusercontent.com/rtokki764/radar360-mondaine-clock/main/firmwares/christmas-3d-v1.2.0.bin",
+    "notes": "3D embossed clay/papercraft dial, bobbing characters, layered snow & sparkles, CDN cache-buster"
+  }
+]
