@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include "esp_err.h"
 
-#define APP_VERSION "1.1.0"
+#define APP_VERSION "1.2.0"
 #define DEFAULT_OTA_MANIFEST_URL "https://raw.githubusercontent.com/rtokki764/radar360-mondaine-clock/main/ota/version.json"
 
 void github_ota_init(void);

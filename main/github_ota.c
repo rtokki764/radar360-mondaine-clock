@@ -9,6 +9,7 @@
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "nvs.h"
 
 static const char *TAG = "github_ota";
@@ -115,13 +116,17 @@ static esp_err_t http_event_cb(esp_http_client_event_t *evt) {
 static void ota_check_task(void *arg) {
     s_checking = true;
     snprintf(s_status, sizeof(s_status), "Checking...");
-    ESP_LOGI(TAG, "Checking manifest: %s", s_manifest_url);
+    char fetch_url[256];
+    long long cb = (long long)(esp_timer_get_time() / 1000000LL);
+    snprintf(fetch_url, sizeof(fetch_url), "%s%scb=%lld",
+             s_manifest_url, strchr(s_manifest_url, '?') ? "&" : "?", cb);
+    ESP_LOGI(TAG, "Checking manifest: %s", fetch_url);
 
     char body[768] = {0};
     http_buf_t hb = { .buf = body, .cap = sizeof(body), .len = 0 };
 
     esp_http_client_config_t cfg = {
-        .url = s_manifest_url,
+        .url = fetch_url,
         .timeout_ms = 12000,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .event_handler = http_event_cb,
