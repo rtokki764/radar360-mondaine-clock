@@ -1,0 +1,15 @@
+# Build outputs
+.pio/
+build/
+sdkconfig.radar21en
+sdkconfig.old
+
+# CRITICAL: Never commit stock 16MB flash dump (contains NVS / Wi-Fi creds)
+backup_*.bin
+*.dump
+*.bin.bak
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/

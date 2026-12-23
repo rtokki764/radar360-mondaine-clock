@@ -1,0 +1,22 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "gc9b72.c"
+        "gauge_ui.c"
+        "web_ota.c"
+        "github_ota.c"
+    INCLUDE_DIRS "."
+    REQUIRES
+        driver
+        esp_wifi
+        esp_netif
+        esp_event
+        esp_http_server
+        esp_http_client
+        esp_https_ota
+        mbedtls
+        nvs_flash
+        app_update
+        esp_timer
+        lwip
+)
