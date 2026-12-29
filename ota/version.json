@@ -1,7 +1,7 @@
 ﻿{
-    "title":  "황도 12궁 별자리 시계 (입체/집 왼쪽)",
+    "title":  "황도 12궁 별자리 시계 (클린/3D 그림자)",
     "url":  "https://raw.githubusercontent.com/rtokki764/radar360-mondaine-clock/main/ota/firmware.bin",
     "name":  "zodiac-bezit",
-    "version":  "1.3.2",
-    "notes":  "Moved lit house left, longer/bolder 3D-shaded hands, recessed sky vignette, 14 rotating twinkling background stars, healed 11 o\u0027clock needle"
+    "version":  "1.3.3",
+    "notes":  "Spotless 2x supersampled dial (zero smudges/11 needle), 3D drop shadows under all 12 zodiac characters, crisp overhanging pitched-roof house with 4-pane lit yellow window"
 }

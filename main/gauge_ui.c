@@ -289,47 +289,48 @@ static void draw_fixed_hill_and_lit_house(uint16_t *fb) {
         }
     }
 
-    // Cozy peaked-roof house shifted to the LEFT slope (center x=149, clear of clock hands!)
-    const int hcx = 149;
-    const int hx0 = hcx - 11, hx1 = hcx + 11, hy0 = 199, hy1 = 217;
-    // Soft ambient shadow behind house for 3D pop
-    draw_aa_circle_sky(fb, (float)hcx + 2.0f, 206.0f, 15.0f, 10, 18, 48, 0.28f);
+    // Crisp architectural peaked-roof house shifted to the LEFT slope (center x=148, clear of clock hands!)
+    const int hcx = 148;
+    const int hx0 = hcx - 10, hx1 = hcx + 10, hy0 = 198, hy1 = 219;
 
+    // House walls (sharp rectangular silhouette with subtle left-to-right 3D shading)
     for (int y = hy0; y <= hy1; y++) {
         for (int x = hx0; x <= hx1; x++) {
-            // Subtle left-to-right 3D shading on house wall
-            int lit = (x < hcx + 3) ? 6 : 0;
-            blend_pixel_sky(fb, x, y, hr + lit, hg + lit, hb + lit + 4, 1.0f);
+            int lit = (x < hcx + 2) ? 6 : -2;
+            blend_pixel_sky(fb, x, y, hr + lit, hg + lit, hb + lit + 2, 1.0f);
         }
     }
-    // Triangular roof
-    for (int row = 0; row <= 12; row++) {
+    // Overhanging pitched triangular roof (extends 3px past both walls so it reads unmistakably as a house!)
+    for (int row = 0; row <= 13; row++) {
         int y = hy0 - row;
         int half = 13 - row;
         for (int x = hcx - half; x <= hcx + half; x++) {
-            blend_pixel_sky(fb, x, y, hr - 4, hg - 4, hb - 6, 1.0f);
+            blend_pixel_sky(fb, x, y, hr - 6, hg - 6, hb - 8, 1.0f);
         }
     }
     // Cute chimney on left-top roof slope
-    for (int y = 188; y <= 195; y++) {
+    for (int y = 186; y <= 194; y++) {
         for (int x = hcx - 8; x <= hcx - 5; x++) {
-            blend_pixel_sky(fb, x, y, hr - 4, hg - 4, hb - 6, 1.0f);
+            blend_pixel_sky(fb, x, y, hr - 6, hg - 6, hb - 8, 1.0f);
         }
     }
-
-    // Warm glowing lit yellow windows with cozy outer light halo!
-    draw_aa_circle_sky(fb, (float)hcx, 206.5f, 11.0f, 255, 208, 68, 0.28f);
-    for (int y = 203; y <= 209; y++) {
-        for (int x = hcx - 7; x <= hcx - 2; x++) {
-            blend_pixel_sky(fb, x, y, 255, 226, 98, 1.0f);
-        }
-        for (int x = hcx + 2; x <= hcx + 7; x++) {
-            blend_pixel_sky(fb, x, y, 255, 226, 98, 1.0f);
+    // Crisp glowing golden 4-pane window (gentle warm glow strictly around window panes)
+    for (int y = 202; y <= 212; y++) {
+        for (int x = hcx - 7; x <= hcx + 7; x++) {
+            float d = sqrtf((float)((x - hcx) * (x - hcx) + (y - 207) * (y - 207)));
+            float glow = clampf(1.0f - d / 8.5f, 0.0f, 1.0f) * 0.28f;
+            blend_pixel_sky(fb, x, y, 255, 214, 82, glow);
         }
     }
-    // Subtle dark mullion bar inside windows
-    for (int x = hcx - 7; x <= hcx - 2; x++) blend_pixel_sky(fb, x, 206, hr, hg, hb, 0.55f);
-    for (int x = hcx + 2; x <= hcx + 7; x++) blend_pixel_sky(fb, x, 206, hr, hg, hb, 0.55f);
+    // 2x2 warm yellow window panes with crisp dark window frame cross
+    for (int y = 203; y <= 206; y++) {
+        for (int x = hcx - 5; x <= hcx - 1; x++) blend_pixel_sky(fb, x, y, 255, 228, 102, 1.0f);
+        for (int x = hcx + 1; x <= hcx + 5; x++) blend_pixel_sky(fb, x, y, 255, 228, 102, 1.0f);
+    }
+    for (int y = 208; y <= 211; y++) {
+        for (int x = hcx - 5; x <= hcx - 1; x++) blend_pixel_sky(fb, x, y, 255, 228, 102, 1.0f);
+        for (int x = hcx + 1; x <= hcx + 5; x++) blend_pixel_sky(fb, x, y, 255, 228, 102, 1.0f);
+    }
 }
 
 static inline float clock_frac_to_rad(float frac) {
