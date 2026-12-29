@@ -191,37 +191,46 @@ static const constellation_t s_zodiac[12] = {
     { s_lib, 5, e_lib, 5 }, { s_sco, 7, e_sco, 6 }, { s_sgr, 7, e_sgr, 7 },
 };
 
-// Draw all 12 real zodiac constellations revolving once every 24 hours inside the sky disc
+// Draw the 12 real zodiac constellations gliding along a LARGE 24-hour sky arc
+// (rising on the right, crossing above the lit house, setting on the left!)
+// Only ~2–3 large, crystal-clear constellations appear at a time — never crowded.
 static void draw_rotating_constellations(uint16_t *fb, float rot24_rad, float twinkle_t) {
-    const float ring_r = 49.0f;
-    const float c_scale = 11.5f;
+    const float pivot_x = CX;
+    const float pivot_y = CY + 136.0f; // celestial pole shifted low for a grand wide horizon arc
+    const float orbit_r = 166.0f;      // spacious 24h ring so only 2–3 constellations fill the sky
+    const float c_scale = 20.5f;       // ~2x bigger & unmistakably clear!
 
     for (int i = 0; i < 12; i++) {
-        // Place each constellation around the 24-hour celestial ring
+        // Each constellation occupies 30° of the 24-hour cycle (2 hours each across the zenith!)
         float base_ang = -M_PI * 0.5f + ((float)i / 12.0f) * (2.0f * (float)M_PI) + rot24_rad;
-        float ox = CX + cosf(base_ang) * ring_r;
-        float oy = CY + sinf(base_ang) * ring_r;
+        float ox = pivot_x + cosf(base_ang) * orbit_r;
+        float oy = pivot_y + sinf(base_ang) * orbit_r;
+
+        // Skip constellations far outside the visible sky disc for fast rendering
+        float dx = ox - CX;
+        float dy = oy - CY;
+        if (dx * dx + dy * dy > (SKY_R + c_scale + 6.0f) * (SKY_R + c_scale + 6.0f)) continue;
 
         float ca = cosf(base_ang + M_PI * 0.5f);
         float sa = sinf(base_ang + M_PI * 0.5f);
         const constellation_t *c = &s_zodiac[i];
 
-        // Delicate glowing golden constellation lines
+        // Crisp glowing golden constellation lines
         for (int e = 0; e < c->n_edges; e++) {
             float x0 = ox + (c->stars[c->edges[e].a].x * ca - c->stars[c->edges[e].a].y * sa) * c_scale;
             float y0 = oy + (c->stars[c->edges[e].a].x * sa + c->stars[c->edges[e].a].y * ca) * c_scale;
             float x1 = ox + (c->stars[c->edges[e].b].x * ca - c->stars[c->edges[e].b].y * sa) * c_scale;
             float y1 = oy + (c->stars[c->edges[e].b].x * sa + c->stars[c->edges[e].b].y * ca) * c_scale;
-            draw_aa_line_sky(fb, x0, y0, x1, y1, 0.45f, 255, 224, 130, 0.72f);
+            draw_aa_line_sky(fb, x0, y0, x1, y1, 0.70f, 255, 226, 132, 0.84f);
         }
 
-        // Crisp golden stars with subtle twinkling
+        // Bold glowing golden stars with gentle twinkle
         for (int s = 0; s < c->n_stars; s++) {
             float sx = ox + (c->stars[s].x * ca - c->stars[s].y * sa) * c_scale;
             float sy = oy + (c->stars[s].x * sa + c->stars[s].y * ca) * c_scale;
-            float tw = 0.72f + 0.28f * sinf(twinkle_t * 2.1f + (float)(i * 3 + s) * 1.1f);
-            draw_aa_circle_sky(fb, sx, sy, 2.2f, 255, 210, 85, 0.30f * tw);
-            draw_aa_circle_sky(fb, sx, sy, 1.35f, 255, 238, 135, 0.96f * tw);
+            float tw = 0.75f + 0.25f * sinf(twinkle_t * 2.0f + (float)(i * 3 + s) * 1.1f);
+            draw_aa_circle_sky(fb, sx, sy, 3.2f, 255, 212, 85, 0.34f * tw);
+            draw_aa_circle_sky(fb, sx, sy, 2.0f, 255, 242, 148, 0.98f * tw);
         }
     }
 }
