@@ -191,6 +191,38 @@ static const constellation_t s_zodiac[12] = {
     { s_lib, 5, e_lib, 5 }, { s_sco, 7, e_sco, 6 }, { s_sgr, 7, e_sgr, 7 },
 };
 
+// Draw subtle 3D recessed inner vignette shadow around the cerulean sky disc
+static void draw_sky_3d_depth(uint16_t *fb) {
+    for (int y = (int)(CY - SKY_R); y <= (int)(CY + SKY_R); y++) {
+        for (int x = (int)(CX - SKY_R); x <= (int)(CX + SKY_R); x++) {
+            float dx = (float)x - CX;
+            float dy = (float)y - CY;
+            float r = sqrtf(dx * dx + dy * dy);
+            if (r > SKY_R - 0.5f || r < SKY_R - 14.0f) continue;
+            float t = (r - (SKY_R - 14.0f)) / 14.0f; // 0..1 near edge
+            // Slightly deeper shadow on top-left for realistic 3D recessed rim lighting
+            float light_bias = 0.72f + 0.28f * ((-dx - dy) / (SKY_R * 1.4f));
+            float a = clampf(t * t * 0.34f * light_bias, 0.0f, 0.42f);
+            blend_pixel_sky(fb, x, y, 12, 24, 68, a);
+        }
+    }
+}
+
+// 14 subtle twinkling background stars rotating along with the 24-hour celestial sky
+static void draw_rotating_bg_stars(uint16_t *fb, float rot24_rad, float twinkle_t) {
+    static const float bg_ang_deg[14] = { 12, 38, 67, 94, 121, 148, 174, 203, 229, 256, 281, 308, 332, 352 };
+    static const float bg_rad_off[14] = { 34, 54, 24, 58, 38, 52, 29, 60, 44, 21, 56, 36, 48, 62 };
+    for (int i = 0; i < 14; i++) {
+        float ang = bg_ang_deg[i] * (float)(M_PI / 180.0) + rot24_rad;
+        float sx = CX + cosf(ang) * bg_rad_off[i];
+        float sy = CY + sinf(ang) * bg_rad_off[i];
+        float tw = 0.50f + 0.50f * sinf(twinkle_t * 2.5f + (float)i * 1.7f);
+        float rad = (i % 3 == 0) ? 1.5f : 1.0f;
+        draw_aa_circle_sky(fb, sx, sy, rad + 0.9f, 255, 236, 175, 0.20f * tw);
+        draw_aa_circle_sky(fb, sx, sy, rad, 255, 248, 210, 0.85f * tw);
+    }
+}
+
 // Draw the 12 real zodiac constellations gliding along a LARGE 24-hour sky arc
 // (rising on the right, crossing above the lit house, setting on the left!)
 // Only ~2–3 large, crystal-clear constellations appear at a time — never crowded.
@@ -235,61 +267,69 @@ static void draw_rotating_constellations(uint16_t *fb, float rot24_rad, float tw
     }
 }
 
-// Stationary foreground dark cobalt curved hill + cozy house with WARM LIT YELLOW WINDOW
+// Stationary foreground dark cobalt curved hill + cozy house shifted LEFT (clear of hands!)
+// with warm glowing lit yellow windows and subtle 3D shading
 static void draw_fixed_hill_and_lit_house(uint16_t *fb) {
-    // Smooth dark cobalt hill (matching original #203B8C)
-    const uint8_t hr = 32, hg = 56, hb = 132;
-    const float hill_cy = 276.0f;
+    // Smooth dark cobalt hill with gentle 3D top rim highlight
+    const uint8_t hr = 28, hg = 50, hb = 122;
+    const float hill_cy = 274.0f;
     const float hill_r  = 86.0f;
-    for (int y = 188; y <= 252; y++) {
+    for (int y = 186; y <= 252; y++) {
         for (int x = 108; x <= 252; x++) {
             float d = sqrtf((x - CX) * (x - CX) + (y - hill_cy) * (y - hill_cy));
             if (d <= hill_r + 0.5f) {
                 float cov = clampf(hill_r + 0.5f - d, 0.0f, 1.0f);
-                blend_pixel_sky(fb, x, y, hr, hg, hb, cov);
+                // Slight vertical gradient for cozy 3D depth
+                float shade = clampf((float)(y - 186) / 66.0f, 0.0f, 1.0f);
+                uint8_t cr = (uint8_t)(hr + (1.0f - shade) * 14.0f);
+                uint8_t cg = (uint8_t)(hg + (1.0f - shade) * 20.0f);
+                uint8_t cb = (uint8_t)(hb + (1.0f - shade) * 24.0f);
+                blend_pixel_sky(fb, x, y, cr, cg, cb, cov);
             }
         }
     }
 
-    // Cozy peaked-roof house sitting right on the hill peak (centered under hub)
-    const int hx0 = 169, hx1 = 191, hy0 = 193, hy1 = 212;
+    // Cozy peaked-roof house shifted to the LEFT slope (center x=149, clear of clock hands!)
+    const int hcx = 149;
+    const int hx0 = hcx - 11, hx1 = hcx + 11, hy0 = 199, hy1 = 217;
+    // Soft ambient shadow behind house for 3D pop
+    draw_aa_circle_sky(fb, (float)hcx + 2.0f, 206.0f, 15.0f, 10, 18, 48, 0.28f);
+
     for (int y = hy0; y <= hy1; y++) {
         for (int x = hx0; x <= hx1; x++) {
-            blend_pixel_sky(fb, x, y, hr, hg, hb, 1.0f);
+            // Subtle left-to-right 3D shading on house wall
+            int lit = (x < hcx + 3) ? 6 : 0;
+            blend_pixel_sky(fb, x, y, hr + lit, hg + lit, hb + lit + 4, 1.0f);
         }
     }
     // Triangular roof
     for (int row = 0; row <= 12; row++) {
         int y = hy0 - row;
         int half = 13 - row;
-        for (int x = 180 - half; x <= 180 + half; x++) {
-            blend_pixel_sky(fb, x, y, hr, hg, hb, 1.0f);
+        for (int x = hcx - half; x <= hcx + half; x++) {
+            blend_pixel_sky(fb, x, y, hr - 4, hg - 4, hb - 6, 1.0f);
         }
     }
-    // Cute chimney on right roof slope
-    for (int y = 182; y <= 189; y++) {
-        for (int x = 186; x <= 189; x++) {
-            blend_pixel_sky(fb, x, y, hr, hg, hb, 1.0f);
+    // Cute chimney on left-top roof slope
+    for (int y = 188; y <= 195; y++) {
+        for (int x = hcx - 8; x <= hcx - 5; x++) {
+            blend_pixel_sky(fb, x, y, hr - 4, hg - 4, hb - 6, 1.0f);
         }
     }
 
-    // Warm glowing lit yellow windows!
-    draw_aa_circle_sky(fb, 180.0f, 200.5f, 9.0f, 255, 208, 70, 0.22f); // soft warm halo
-    // Left window pane
-    for (int y = 197; y <= 203; y++) {
-        for (int x = 173; x <= 178; x++) {
-            blend_pixel_sky(fb, x, y, 255, 224, 98, 1.0f);
+    // Warm glowing lit yellow windows with cozy outer light halo!
+    draw_aa_circle_sky(fb, (float)hcx, 206.5f, 11.0f, 255, 208, 68, 0.28f);
+    for (int y = 203; y <= 209; y++) {
+        for (int x = hcx - 7; x <= hcx - 2; x++) {
+            blend_pixel_sky(fb, x, y, 255, 226, 98, 1.0f);
+        }
+        for (int x = hcx + 2; x <= hcx + 7; x++) {
+            blend_pixel_sky(fb, x, y, 255, 226, 98, 1.0f);
         }
     }
-    // Right window pane
-    for (int y = 197; y <= 203; y++) {
-        for (int x = 182; x <= 187; x++) {
-            blend_pixel_sky(fb, x, y, 255, 224, 98, 1.0f);
-        }
-    }
-    // Subtle dark mullion cross inside each window
-    for (int x = 173; x <= 178; x++) blend_pixel_sky(fb, x, 200, hr, hg, hb, 0.55f);
-    for (int x = 182; x <= 187; x++) blend_pixel_sky(fb, x, 200, hr, hg, hb, 0.55f);
+    // Subtle dark mullion bar inside windows
+    for (int x = hcx - 7; x <= hcx - 2; x++) blend_pixel_sky(fb, x, 206, hr, hg, hb, 0.55f);
+    for (int x = hcx + 2; x <= hcx + 7; x++) blend_pixel_sky(fb, x, 206, hr, hg, hb, 0.55f);
 }
 
 static inline float clock_frac_to_rad(float frac) {
@@ -308,15 +348,19 @@ void gauge_ui_render_clock(uint16_t *fb, const clock_state_t *state) {
     // 1. Blit centered Zodiac outer dial (12 characters + 1..12 + 05..60 + clean sky)
     memcpy(fb, ZODIAC_BG, GC9B72_WIDTH * GC9B72_HEIGHT * 2);
 
-    // 2. Rotate REAL 12 zodiac constellations smoothly once every 24 hours (synced to KST!)
+    // 2. 3D recessed shadow-box rim depth inside sky circle
+    draw_sky_3d_depth(fb);
+
+    // 3. Rotate scattered background stars + REAL 12 zodiac constellations (360° per 24 hours)
     float day_frac = ((float)state->hour + (float)state->minute / 60.0f + (float)state->second / 3600.0f) / 24.0f;
-    float rot24_rad = -day_frac * 2.0f * (float)M_PI; // CCW natural celestial sky drift
+    float rot24_rad = -day_frac * 2.0f * (float)M_PI;
+    draw_rotating_bg_stars(fb, rot24_rad, s_twinkle_t);
     draw_rotating_constellations(fb, rot24_rad, s_twinkle_t);
 
-    // 3. Stationary dark cobalt curved hill + cozy house with glowing yellow windows
+    // 4. Stationary dark cobalt curved hill + cozy lit house shifted LEFT (clear of hands!)
     draw_fixed_hill_and_lit_house(fb);
 
-    // 4. Live smooth analog watch hands (matching original bezit clock style)
+    // 5. Longer, bolder 3D-shaded analog watch hands
     float sec_f  = ((float)state->second + (float)state->millis * 0.001f) / 60.0f;
     float min_f  = ((float)state->minute + sec_f) / 60.0f;
     float hour_f = ((float)(state->hour % 12) + min_f) / 12.0f;
@@ -325,22 +369,25 @@ void gauge_ui_render_clock(uint16_t *fb, const clock_state_t *state) {
     float ang_m = clock_frac_to_rad(min_f);
     float ang_s = clock_frac_to_rad(sec_f);
 
-    // Hour hand (matte-black rounded)
-    draw_aa_rot_trapezoid(fb, ang_h, -14.0f, 76.0f, 4.6f, 4.0f, 1.5f, 2.5f, 0, 0, 0, 0.25f);
-    draw_aa_rot_trapezoid(fb, ang_h, -14.0f, 76.0f, 4.6f, 4.0f, 0.0f, 0.0f, 20, 22, 26, 1.0f);
-    draw_aa_circle(fb, CX + cosf(ang_h) * 76.0f, CY + sinf(ang_h) * 76.0f, 4.0f, 20, 22, 26, 1.0f);
+    // Hour hand (longer, bolder, 3D shadow + subtle bevel)
+    draw_aa_rot_trapezoid(fb, ang_h, -18.0f, 92.0f, 5.8f, 5.0f, 2.5f, 4.0f, 0, 0, 0, 0.34f);
+    draw_aa_rot_trapezoid(fb, ang_h, -18.0f, 92.0f, 5.8f, 5.0f, 0.0f, 0.0f, 22, 24, 28, 1.0f);
+    draw_aa_rot_trapezoid(fb, ang_h, -12.0f, 88.0f, 1.6f, 1.2f, -0.9f, -0.9f, 90, 96, 108, 0.38f);
+    draw_aa_circle(fb, CX + cosf(ang_h) * 92.0f, CY + sinf(ang_h) * 92.0f, 5.0f, 22, 24, 28, 1.0f);
 
-    // Minute hand (long matte-black rounded)
-    draw_aa_rot_trapezoid(fb, ang_m, -16.0f, 118.0f, 3.8f, 3.2f, 2.0f, 3.0f, 0, 0, 0, 0.25f);
-    draw_aa_rot_trapezoid(fb, ang_m, -16.0f, 118.0f, 3.8f, 3.2f, 0.0f, 0.0f, 20, 22, 26, 1.0f);
-    draw_aa_circle(fb, CX + cosf(ang_m) * 118.0f, CY + sinf(ang_m) * 118.0f, 3.2f, 20, 22, 26, 1.0f);
+    // Minute hand (longer, bolder, 3D shadow + subtle bevel)
+    draw_aa_rot_trapezoid(fb, ang_m, -22.0f, 134.0f, 4.8f, 4.0f, 3.0f, 4.5f, 0, 0, 0, 0.34f);
+    draw_aa_rot_trapezoid(fb, ang_m, -22.0f, 134.0f, 4.8f, 4.0f, 0.0f, 0.0f, 20, 22, 26, 1.0f);
+    draw_aa_rot_trapezoid(fb, ang_m, -14.0f, 130.0f, 1.3f, 0.9f, -0.8f, -0.8f, 92, 98, 110, 0.38f);
+    draw_aa_circle(fb, CX + cosf(ang_m) * 134.0f, CY + sinf(ang_m) * 134.0f, 4.0f, 20, 22, 26, 1.0f);
 
-    // Thin bright red second hand with tail
-    draw_aa_rot_trapezoid(fb, ang_s, -34.0f, 128.0f, 1.3f, 1.1f, 1.0f, 1.5f, 0, 0, 0, 0.20f);
-    draw_aa_rot_trapezoid(fb, ang_s, -34.0f, 128.0f, 1.3f, 1.1f, 0.0f, 0.0f, 218, 38, 38, 1.0f);
+    // Longer, bolder bright red second hand with 3D shadow
+    draw_aa_rot_trapezoid(fb, ang_s, -36.0f, 144.0f, 1.9f, 1.5f, 2.0f, 3.0f, 0, 0, 0, 0.28f);
+    draw_aa_rot_trapezoid(fb, ang_s, -36.0f, 144.0f, 1.9f, 1.5f, 0.0f, 0.0f, 224, 38, 38, 1.0f);
 
-    // Small warm gold center cap
-    draw_aa_circle(fb, CX, CY, 6.2f, 24, 22, 20, 1.0f);
-    draw_aa_circle(fb, CX, CY, 4.5f, 226, 184, 78, 1.0f);
-    draw_aa_circle(fb, CX - 1.2f, CY - 1.2f, 1.6f, 255, 242, 185, 0.80f);
+    // Glossy 3D warm-gold center cap
+    draw_aa_circle(fb, CX + 1.5f, CY + 2.5f, 8.2f, 0, 0, 0, 0.30f);
+    draw_aa_circle(fb, CX, CY, 7.6f, 28, 24, 20, 1.0f);
+    draw_aa_circle(fb, CX, CY, 5.6f, 228, 184, 76, 1.0f);
+    draw_aa_circle(fb, CX - 1.5f, CY - 1.5f, 2.0f, 255, 244, 188, 0.85f);
 }
