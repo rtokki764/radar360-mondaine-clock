@@ -1,6 +1,6 @@
 #include "gauge_ui.h"
 #include "gc9b72.h"
-#include "christmas_bg.h"
+#include "zodiac_bg.h"
 #include <math.h>
 #include <string.h>
 
@@ -10,73 +10,7 @@
 
 #define CX 180.0f
 #define CY 180.0f
-#define NUM_SNOW 38
-#define NUM_SPARKLES 10
-#define SHELF_Y 246
-
-typedef struct {
-    float x, y, r, speed, drift, phase, alpha;
-} snowflake_t;
-
-typedef struct {
-    float x, y, size, phase, speed;
-    uint8_t r, g, b;
-} sparkle_t;
-
-typedef struct {
-    int x0, x1, y_top;
-    float speed, phase, amp;
-} char_bob_t;
-
-static snowflake_t s_snow[NUM_SNOW];
-static sparkle_t s_sparkles[NUM_SPARKLES];
-static bool s_fx_init = false;
-static uint32_t s_rng = 0x12252026U;
-static float s_anim_t = 0.0f;
-
-// 4 adorable 3D characters peeking behind the shelf edge (exact cropped 360x360 coordinates)
-static const char_bob_t s_chars[4] = {
-    {  70, 126, 182, 2.4f, 0.0f, 3.0f }, // Elf
-    { 127, 177, 174, 2.9f, 1.4f, 3.5f }, // Reindeer
-    { 178, 222, 172, 2.1f, 2.8f, 2.8f }, // Snowman
-    { 223, 286, 175, 2.6f, 4.1f, 3.2f }, // Santa
-};
-
-static float randf(void) {
-    s_rng = s_rng * 1664525U + 1013904223U;
-    return (float)(s_rng >> 8) / (float)(1 << 24);
-}
-
-static void fx_init(void) {
-    if (s_fx_init) return;
-    for (int i = 0; i < NUM_SNOW; i++) {
-        bool far = (i < 22);
-        s_snow[i].x = randf() * 360.0f;
-        s_snow[i].y = randf() * 360.0f;
-        s_snow[i].r = far ? (1.1f + randf() * 1.1f) : (2.2f + randf() * 1.9f);
-        s_snow[i].speed = far ? (0.45f + randf() * 0.55f) : (0.95f + randf() * 1.05f);
-        s_snow[i].drift = 0.25f + randf() * 0.65f;
-        s_snow[i].phase = randf() * 6.28318f;
-        s_snow[i].alpha = far ? (0.35f + randf() * 0.28f) : (0.58f + randf() * 0.34f);
-    }
-
-    // Subtle twinkling sparkles scattered around the dial
-    const float sx[NUM_SPARKLES] = { 96, 268, 72, 290, 128, 232, 82, 278, 152, 212 };
-    const float sy[NUM_SPARKLES] = { 76,  80, 140, 134, 152, 150, 292, 288, 312, 316 };
-    for (int i = 0; i < NUM_SPARKLES; i++) {
-        s_sparkles[i].x = sx[i];
-        s_sparkles[i].y = sy[i];
-        s_sparkles[i].size = 3.0f + (i % 3) * 1.2f;
-        s_sparkles[i].phase = randf() * 6.28318f;
-        s_sparkles[i].speed = 1.6f + randf() * 1.8f;
-        if (i % 3 == 0) {
-            s_sparkles[i].r = 255; s_sparkles[i].g = 236; s_sparkles[i].b = 170; // warm gold
-        } else {
-            s_sparkles[i].r = 255; s_sparkles[i].g = 255; s_sparkles[i].b = 255; // crisp snow glint
-        }
-    }
-    s_fx_init = true;
-}
+#define SKY_R 71.0f
 
 static inline uint16_t rgb_to_565_be(uint8_t r, uint8_t g, uint8_t b) {
     uint16_t c = ((uint16_t)(r & 0xF8) << 8) | ((uint16_t)(g & 0xFC) << 3) | (b >> 3);
@@ -99,7 +33,6 @@ static inline void blend_pixel(uint16_t *fb, int x, int y, uint8_t r, uint8_t g,
     float dx = (float)x - CX;
     float dy = (float)y - CY;
     if (dx * dx + dy * dy > 180.0f * 180.0f) return;
-
     if (alpha >= 0.996f) {
         fb[y * GC9B72_WIDTH + x] = rgb_to_565_be(r, g, b);
         return;
@@ -114,52 +47,58 @@ static inline void blend_pixel(uint16_t *fb, int x, int y, uint8_t r, uint8_t g,
     );
 }
 
+// Clipped blend strictly inside the inner cerulean sky disc
+static inline void blend_pixel_sky(uint16_t *fb, int x, int y, uint8_t r, uint8_t g, uint8_t b, float alpha) {
+    float dx = (float)x - CX;
+    float dy = (float)y - CY;
+    if (dx * dx + dy * dy > (SKY_R - 0.5f) * (SKY_R - 0.5f)) return;
+    blend_pixel(fb, x, y, r, g, b, alpha);
+}
+
+static void draw_aa_circle_sky(uint16_t *fb, float cx, float cy, float rad,
+                               uint8_t r, uint8_t g, uint8_t b, float alpha) {
+    int minx = (int)floorf(cx - rad - 1.5f);
+    int maxx = (int)ceilf(cx + rad + 1.5f);
+    int miny = (int)floorf(cy - rad - 1.5f);
+    int maxy = (int)ceilf(cy + rad + 1.5f);
+    for (int y = miny; y <= maxy; y++) {
+        for (int x = minx; x <= maxx; x++) {
+            float d = sqrtf((x - cx) * (x - cx) + (y - cy) * (y - cy));
+            float cov = clampf(rad + 0.5f - d, 0.0f, 1.0f);
+            if (cov > 0.0f) blend_pixel_sky(fb, x, y, r, g, b, cov * alpha);
+        }
+    }
+}
+
+static void draw_aa_line_sky(uint16_t *fb, float x0, float y0, float x1, float y1,
+                             float half_w, uint8_t r, uint8_t g, uint8_t b, float alpha) {
+    int minx = (int)floorf(fminf(x0, x1) - half_w - 1.5f);
+    int maxx = (int)ceilf(fmaxf(x0, x1) + half_w + 1.5f);
+    int miny = (int)floorf(fminf(y0, y1) - half_w - 1.5f);
+    int maxy = (int)ceilf(fmaxf(y0, y1) + half_w + 1.5f);
+    float vx = x1 - x0, vy = y1 - y0;
+    float len2 = vx * vx + vy * vy;
+    for (int y = miny; y <= maxy; y++) {
+        for (int x = minx; x <= maxx; x++) {
+            float t = (len2 < 1e-5f) ? 0.0f : clampf(((x - x0) * vx + (y - y0) * vy) / len2, 0.0f, 1.0f);
+            float d = sqrtf((x - (x0 + t * vx)) * (x - (x0 + t * vx)) + (y - (y0 + t * vy)) * (y - (y0 + t * vy)));
+            float cov = clampf(half_w + 0.5f - d, 0.0f, 1.0f);
+            if (cov > 0.0f) blend_pixel_sky(fb, x, y, r, g, b, cov * alpha);
+        }
+    }
+}
+
 static void draw_aa_circle(uint16_t *fb, float cx, float cy, float rad,
                            uint8_t r, uint8_t g, uint8_t b, float alpha) {
     int minx = (int)floorf(cx - rad - 1.5f);
     int maxx = (int)ceilf(cx + rad + 1.5f);
     int miny = (int)floorf(cy - rad - 1.5f);
     int maxy = (int)ceilf(cy + rad + 1.5f);
-    if (minx < 0) minx = 0;
-    if (miny < 0) miny = 0;
-    if (maxx >= GC9B72_WIDTH) maxx = GC9B72_WIDTH - 1;
-    if (maxy >= GC9B72_HEIGHT) maxy = GC9B72_HEIGHT - 1;
-
     for (int y = miny; y <= maxy; y++) {
         for (int x = minx; x <= maxx; x++) {
-            float dx = (float)x - cx;
-            float dy = (float)y - cy;
-            float d = sqrtf(dx * dx + dy * dy);
-            float cov = clampf(rad + 0.5f - d, 0.0f, 1.0f);
-            if (cov > 0.0f) {
-                blend_pixel(fb, x, y, r, g, b, cov * alpha);
-            }
-        }
-    }
-}
-
-static void draw_aa_line(uint16_t *fb, float x0, float y0, float x1, float y1,
-                         float half_w, uint8_t r, uint8_t g, uint8_t b, float alpha) {
-    int minx = (int)floorf(fminf(x0, x1) - half_w - 2.0f);
-    int maxx = (int)ceilf(fmaxf(x0, x1) + half_w + 2.0f);
-    int miny = (int)floorf(fminf(y0, y1) - half_w - 2.0f);
-    int maxy = (int)ceilf(fmaxf(y0, y1) + half_w + 2.0f);
-    if (minx < 0) minx = 0;
-    if (miny < 0) miny = 0;
-    if (maxx >= GC9B72_WIDTH) maxx = GC9B72_WIDTH - 1;
-    if (maxy >= GC9B72_HEIGHT) maxy = GC9B72_HEIGHT - 1;
-
-    float vx = x1 - x0, vy = y1 - y0;
-    float len2 = vx * vx + vy * vy;
-    for (int y = miny; y <= maxy; y++) {
-        for (int x = minx; x <= maxx; x++) {
-            float t = (len2 < 1e-5f) ? 0.0f : clampf(((x - x0) * vx + (y - y0) * vy) / len2, 0.0f, 1.0f);
-            float cx = x0 + t * vx, cy = y0 + t * vy;
             float d = sqrtf((x - cx) * (x - cx) + (y - cy) * (y - cy));
-            float cov = clampf(half_w + 0.5f - d, 0.0f, 1.0f);
-            if (cov > 0.0f) {
-                blend_pixel(fb, x, y, r, g, b, cov * alpha);
-            }
+            float cov = clampf(rad + 0.5f - d, 0.0f, 1.0f);
+            if (cov > 0.0f) blend_pixel(fb, x, y, r, g, b, cov * alpha);
         }
     }
 }
@@ -173,17 +112,11 @@ static void draw_aa_rot_trapezoid(uint16_t *fb, float angle_rad,
     float uy = sinf(angle_rad);
     float nx = -uy;
     float ny = ux;
-
     float max_r = fmaxf(fabsf(r_start), fabsf(r_end)) + fmaxf(hw_start, hw_end) + 3.0f;
     int minx = (int)floorf(CX + ox - max_r);
     int maxx = (int)ceilf(CX + ox + max_r);
     int miny = (int)floorf(CY + oy - max_r);
     int maxy = (int)ceilf(CY + oy + max_r);
-    if (minx < 0) minx = 0;
-    if (miny < 0) miny = 0;
-    if (maxx >= GC9B72_WIDTH) maxx = GC9B72_WIDTH - 1;
-    if (maxy >= GC9B72_HEIGHT) maxy = GC9B72_HEIGHT - 1;
-
     float len = r_end - r_start;
     if (len <= 0.001f) return;
 
@@ -193,94 +126,188 @@ static void draw_aa_rot_trapezoid(uint16_t *fb, float angle_rad,
             float dx = (float)x - (CX + ox);
             float u = dx * ux + dy * uy;
             if (u < r_start - 1.5f || u > r_end + 1.5f) continue;
-
             float v = fabsf(dx * nx + dy * ny);
             float t = clampf((u - r_start) / len, 0.0f, 1.0f);
             float hw = hw_start + (hw_end - hw_start) * t;
             if (v > hw + 1.5f) continue;
-
-            float du = fmaxf(r_start - u, u - r_end);
-            float dv = v - hw;
-            float sdf = fmaxf(du, dv);
+            float sdf = fmaxf(fmaxf(r_start - u, u - r_end), v - hw);
             float cov = clampf(0.5f - sdf, 0.0f, 1.0f);
-            if (cov > 0.0f) {
-                blend_pixel(fb, x, y, cr, cg, cb, cov * alpha);
-            }
+            if (cov > 0.0f) blend_pixel(fb, x, y, cr, cg, cb, cov * alpha);
         }
     }
 }
 
-// Gentle independent bobbing motion for each of the 4 peeking characters
-static void animate_characters(uint16_t *fb, float t) {
-    for (int i = 0; i < 4; i++) {
-        const char_bob_t *ch = &s_chars[i];
-        int dy = (int)roundf((0.5f - 0.5f * cosf(t * ch->speed + ch->phase)) * ch->amp);
-        if (dy == 0) continue;
+// --- Real 12 Zodiac Constellations (normalized local coords [-1..+1], true star patterns + edges) ---
+typedef struct { float x, y; } pt2_t;
+typedef struct { int a, b; } edge_t;
+typedef struct {
+    const pt2_t *stars;
+    int n_stars;
+    const edge_t *edges;
+    int n_edges;
+} constellation_t;
 
-        // Shift character slice downward by dy px, clipped cleanly behind the shelf edge
-        for (int y = SHELF_Y - 1; y >= ch->y_top; y--) {
-            int src_y = y - dy;
-            uint16_t *dst_row = fb + y * GC9B72_WIDTH;
-            if (src_y < ch->y_top) {
-                // Fill uncovered top edge with the smooth mint pixel directly above
-                const uint16_t *fill_row = CHRISTMAS_BG + (ch->y_top - 1) * GC9B72_WIDTH;
-                memcpy(dst_row + ch->x0, fill_row + ch->x0, (size_t)(ch->x1 - ch->x0 + 1) * 2);
-            } else {
-                const uint16_t *src_row = CHRISTMAS_BG + src_y * GC9B72_WIDTH;
-                memcpy(dst_row + ch->x0, src_row + ch->x0, (size_t)(ch->x1 - ch->x0 + 1) * 2);
-            }
+// 0: Capricornus (12시 염소)
+static const pt2_t s_cap[] = { {-0.9,-0.2},{-0.2,-0.1},{0.8,-0.5},{0.4,0.6},{-0.4,0.4} };
+static const edge_t e_cap[] = { {0,1},{1,2},{2,3},{3,4},{4,0} };
+// 1: Aquarius (1시 물병)
+static const pt2_t s_aqr[] = { {-0.8,-0.4},{-0.2,-0.5},{0.1,-0.1},{0.7,-0.2},{-0.3,0.4},{0.4,0.5} };
+static const edge_t e_aqr[] = { {0,1},{1,2},{2,3},{2,4},{4,5} };
+// 2: Pisces (2시 물고기)
+static const pt2_t s_psc[] = { {-0.8,0.0},{-0.3,-0.4},{0.2,0.5},{0.8,0.1},{0.5,-0.5} };
+static const edge_t e_psc[] = { {0,1},{1,2},{2,3},{3,4} };
+// 3: Aries (3시 양)
+static const pt2_t s_ari[] = { {-0.8,-0.3},{-0.1,-0.1},{0.5,0.2},{0.8,0.5} };
+static const edge_t e_ari[] = { {0,1},{1,2},{2,3} };
+// 4: Taurus (4시 황소)
+static const pt2_t s_tau[] = { {-0.8,-0.6},{-0.2,-0.1},{0.1,0.1},{-0.2,0.3},{-0.8,0.6},{0.7,0.3} };
+static const edge_t e_tau[] = { {0,1},{1,2},{2,3},{3,4},{2,5} };
+// 5: Gemini (5시 쌍둥이)
+static const pt2_t s_gem[] = { {-0.5,-0.8},{0.4,-0.7},{-0.4,0.0},{0.3,0.0},{-0.6,0.8},{0.5,0.7} };
+static const edge_t e_gem[] = { {0,1},{0,2},{2,4},{1,3},{3,5},{2,3} };
+// 6: Cancer (6시 게)
+static const pt2_t s_cnc[] = { {0.0,0.0},{-0.6,-0.7},{0.6,-0.7},{-0.3,0.7},{0.4,0.7} };
+static const edge_t e_cnc[] = { {1,0},{2,0},{0,3},{0,4} };
+// 7: Leo (7시 사자)
+static const pt2_t s_leo[] = { {-0.7,0.4},{-0.3,-0.2},{-0.5,-0.6},{0.0,-0.8},{0.3,-0.4},{0.8,0.4},{0.1,0.5} };
+static const edge_t e_leo[] = { {2,3},{3,4},{4,1},{1,0},{0,6},{6,5},{5,4} };
+// 8: Virgo (8시 처녀)
+static const pt2_t s_vir[] = { {-0.7,-0.4},{-0.1,-0.3},{0.2,0.2},{0.8,0.5},{-0.2,0.5},{0.5,-0.5} };
+static const edge_t e_vir[] = { {0,1},{1,2},{2,3},{1,4},{2,5} };
+// 9: Libra (9시 천칭)
+static const pt2_t s_lib[] = { {0.0,-0.7},{-0.7,0.0},{0.7,0.0},{-0.4,0.7},{0.4,0.7} };
+static const edge_t e_lib[] = { {0,1},{0,2},{1,2},{1,3},{2,4} };
+// 10: Scorpio (10시 전갈)
+static const pt2_t s_sco[] = { {-0.7,-0.6},{-0.3,-0.3},{0.0,-0.1},{0.3,0.3},{0.6,0.6},{0.8,0.2},{0.6,-0.1} };
+static const edge_t e_sco[] = { {0,1},{1,2},{2,3},{3,4},{4,5},{5,6} };
+// 11: Sagittarius (11시 사수)
+static const pt2_t s_sgr[] = { {-0.7,0.4},{-0.2,0.4},{0.3,0.4},{0.3,-0.2},{-0.2,-0.2},{0.7,-0.5},{-0.4,-0.6} };
+static const edge_t e_sgr[] = { {0,1},{1,2},{2,3},{3,4},{4,1},{3,5},{4,6} };
+
+static const constellation_t s_zodiac[12] = {
+    { s_cap, 5, e_cap, 5 }, { s_aqr, 6, e_aqr, 5 }, { s_psc, 5, e_psc, 4 },
+    { s_ari, 4, e_ari, 3 }, { s_tau, 6, e_tau, 5 }, { s_gem, 6, e_gem, 6 },
+    { s_cnc, 5, e_cnc, 4 }, { s_leo, 7, e_leo, 7 }, { s_vir, 6, e_vir, 5 },
+    { s_lib, 5, e_lib, 5 }, { s_sco, 7, e_sco, 6 }, { s_sgr, 7, e_sgr, 7 },
+};
+
+// Draw all 12 real zodiac constellations revolving once every 24 hours inside the sky disc
+static void draw_rotating_constellations(uint16_t *fb, float rot24_rad, float twinkle_t) {
+    const float ring_r = 49.0f;
+    const float c_scale = 11.5f;
+
+    for (int i = 0; i < 12; i++) {
+        // Place each constellation around the 24-hour celestial ring
+        float base_ang = -M_PI * 0.5f + ((float)i / 12.0f) * (2.0f * (float)M_PI) + rot24_rad;
+        float ox = CX + cosf(base_ang) * ring_r;
+        float oy = CY + sinf(base_ang) * ring_r;
+
+        float ca = cosf(base_ang + M_PI * 0.5f);
+        float sa = sinf(base_ang + M_PI * 0.5f);
+        const constellation_t *c = &s_zodiac[i];
+
+        // Delicate glowing golden constellation lines
+        for (int e = 0; e < c->n_edges; e++) {
+            float x0 = ox + (c->stars[c->edges[e].a].x * ca - c->stars[c->edges[e].a].y * sa) * c_scale;
+            float y0 = oy + (c->stars[c->edges[e].a].x * sa + c->stars[c->edges[e].a].y * ca) * c_scale;
+            float x1 = ox + (c->stars[c->edges[e].b].x * ca - c->stars[c->edges[e].b].y * sa) * c_scale;
+            float y1 = oy + (c->stars[c->edges[e].b].x * sa + c->stars[c->edges[e].b].y * ca) * c_scale;
+            draw_aa_line_sky(fb, x0, y0, x1, y1, 0.45f, 255, 224, 130, 0.72f);
+        }
+
+        // Crisp golden stars with subtle twinkling
+        for (int s = 0; s < c->n_stars; s++) {
+            float sx = ox + (c->stars[s].x * ca - c->stars[s].y * sa) * c_scale;
+            float sy = oy + (c->stars[s].x * sa + c->stars[s].y * ca) * c_scale;
+            float tw = 0.72f + 0.28f * sinf(twinkle_t * 2.1f + (float)(i * 3 + s) * 1.1f);
+            draw_aa_circle_sky(fb, sx, sy, 2.2f, 255, 210, 85, 0.30f * tw);
+            draw_aa_circle_sky(fb, sx, sy, 1.35f, 255, 238, 135, 0.96f * tw);
         }
     }
 }
 
-static void draw_sparkles(uint16_t *fb, float t) {
-    for (int i = 0; i < NUM_SPARKLES; i++) {
-        sparkle_t *sp = &s_sparkles[i];
-        float pulse = 0.5f + 0.5f * sinf(t * sp->speed + sp->phase);
-        float a = pulse * pulse * 0.85f;
-        if (a < 0.08f) continue;
-        float len = sp->size * (0.6f + 0.6f * pulse);
-        draw_aa_line(fb, sp->x - len, sp->y, sp->x + len, sp->y, 0.55f, sp->r, sp->g, sp->b, a);
-        draw_aa_line(fb, sp->x, sp->y - len, sp->x, sp->y + len, 0.55f, sp->r, sp->g, sp->b, a);
-        draw_aa_circle(fb, sp->x, sp->y, 1.3f, 255, 255, 255, a);
+// Stationary foreground dark cobalt curved hill + cozy house with WARM LIT YELLOW WINDOW
+static void draw_fixed_hill_and_lit_house(uint16_t *fb) {
+    // Smooth dark cobalt hill (matching original #203B8C)
+    const uint8_t hr = 32, hg = 56, hb = 132;
+    const float hill_cy = 276.0f;
+    const float hill_r  = 86.0f;
+    for (int y = 188; y <= 252; y++) {
+        for (int x = 108; x <= 252; x++) {
+            float d = sqrtf((x - CX) * (x - CX) + (y - hill_cy) * (y - hill_cy));
+            if (d <= hill_r + 0.5f) {
+                float cov = clampf(hill_r + 0.5f - d, 0.0f, 1.0f);
+                blend_pixel_sky(fb, x, y, hr, hg, hb, cov);
+            }
+        }
     }
+
+    // Cozy peaked-roof house sitting right on the hill peak (centered under hub)
+    const int hx0 = 169, hx1 = 191, hy0 = 193, hy1 = 212;
+    for (int y = hy0; y <= hy1; y++) {
+        for (int x = hx0; x <= hx1; x++) {
+            blend_pixel_sky(fb, x, y, hr, hg, hb, 1.0f);
+        }
+    }
+    // Triangular roof
+    for (int row = 0; row <= 12; row++) {
+        int y = hy0 - row;
+        int half = 13 - row;
+        for (int x = 180 - half; x <= 180 + half; x++) {
+            blend_pixel_sky(fb, x, y, hr, hg, hb, 1.0f);
+        }
+    }
+    // Cute chimney on right roof slope
+    for (int y = 182; y <= 189; y++) {
+        for (int x = 186; x <= 189; x++) {
+            blend_pixel_sky(fb, x, y, hr, hg, hb, 1.0f);
+        }
+    }
+
+    // Warm glowing lit yellow windows!
+    draw_aa_circle_sky(fb, 180.0f, 200.5f, 9.0f, 255, 208, 70, 0.22f); // soft warm halo
+    // Left window pane
+    for (int y = 197; y <= 203; y++) {
+        for (int x = 173; x <= 178; x++) {
+            blend_pixel_sky(fb, x, y, 255, 224, 98, 1.0f);
+        }
+    }
+    // Right window pane
+    for (int y = 197; y <= 203; y++) {
+        for (int x = 182; x <= 187; x++) {
+            blend_pixel_sky(fb, x, y, 255, 224, 98, 1.0f);
+        }
+    }
+    // Subtle dark mullion cross inside each window
+    for (int x = 173; x <= 178; x++) blend_pixel_sky(fb, x, 200, hr, hg, hb, 0.55f);
+    for (int x = 182; x <= 187; x++) blend_pixel_sky(fb, x, 200, hr, hg, hb, 0.55f);
 }
 
 static inline float clock_frac_to_rad(float frac) {
     return (-90.0f + frac * 360.0f) * (float)(M_PI / 180.0);
 }
 
+static float s_twinkle_t = 0.0f;
+
 void gauge_ui_init(void) {
-    fx_init();
 }
 
 void gauge_ui_render_clock(uint16_t *fb, const clock_state_t *state) {
     if (!fb) return;
-    if (!s_fx_init) fx_init();
-    s_anim_t += 0.055f;
+    s_twinkle_t += 0.06f;
 
-    // 1. Blit 3D papercraft Christmas clock dial
-    memcpy(fb, CHRISTMAS_BG, GC9B72_WIDTH * GC9B72_HEIGHT * 2);
+    // 1. Blit centered Zodiac outer dial (12 characters + 1..12 + 05..60 + clean sky)
+    memcpy(fb, ZODIAC_BG, GC9B72_WIDTH * GC9B72_HEIGHT * 2);
 
-    // 2. Playful independent bobbing animation for Elf, Reindeer, Snowman & Santa
-    animate_characters(fb, s_anim_t);
+    // 2. Rotate REAL 12 zodiac constellations smoothly once every 24 hours (synced to KST!)
+    float day_frac = ((float)state->hour + (float)state->minute / 60.0f + (float)state->second / 3600.0f) / 24.0f;
+    float rot24_rad = -day_frac * 2.0f * (float)M_PI; // CCW natural celestial sky drift
+    draw_rotating_constellations(fb, rot24_rad, s_twinkle_t);
 
-    // 3. Gently twinkling white & warm-gold sparkles
-    draw_sparkles(fb, s_anim_t);
+    // 3. Stationary dark cobalt curved hill + cozy house with glowing yellow windows
+    draw_fixed_hill_and_lit_house(fb);
 
-    // 4. Layered drifting snowflakes (depth parallax)
-    for (int i = 0; i < NUM_SNOW; i++) {
-        s_snow[i].y += s_snow[i].speed;
-        s_snow[i].phase += 0.042f;
-        float draw_x = s_snow[i].x + sinf(s_snow[i].phase) * (7.5f * s_snow[i].drift);
-        if (s_snow[i].y > 366.0f) {
-            s_snow[i].y = -6.0f;
-            s_snow[i].x = randf() * 360.0f;
-        }
-        draw_aa_circle(fb, draw_x, s_snow[i].y, s_snow[i].r, 255, 255, 255, s_snow[i].alpha);
-    }
-
-    // 5. Smooth 3D-shaded watch hands
+    // 4. Live smooth analog watch hands (matching original bezit clock style)
     float sec_f  = ((float)state->second + (float)state->millis * 0.001f) / 60.0f;
     float min_f  = ((float)state->minute + sec_f) / 60.0f;
     float hour_f = ((float)(state->hour % 12) + min_f) / 12.0f;
@@ -289,23 +316,22 @@ void gauge_ui_render_clock(uint16_t *fb, const clock_state_t *state) {
     float ang_m = clock_frac_to_rad(min_f);
     float ang_s = clock_frac_to_rad(sec_f);
 
-    // Hour hand (3D soft shadow + matte charcoal body + slight top bevel highlight)
-    draw_aa_rot_trapezoid(fb, ang_h, -18.0f, 84.0f, 5.4f, 3.6f, 2.5f, 4.0f, 0, 0, 0, 0.24f);
-    draw_aa_rot_trapezoid(fb, ang_h, -18.0f, 84.0f, 5.4f, 3.6f, 0.0f, 0.0f, 32, 34, 38, 1.0f);
-    draw_aa_rot_trapezoid(fb, ang_h, -12.0f, 80.0f, 1.5f, 0.9f, -0.8f, -0.8f, 92, 96, 104, 0.35f);
+    // Hour hand (matte-black rounded)
+    draw_aa_rot_trapezoid(fb, ang_h, -14.0f, 76.0f, 4.6f, 4.0f, 1.5f, 2.5f, 0, 0, 0, 0.25f);
+    draw_aa_rot_trapezoid(fb, ang_h, -14.0f, 76.0f, 4.6f, 4.0f, 0.0f, 0.0f, 20, 22, 26, 1.0f);
+    draw_aa_circle(fb, CX + cosf(ang_h) * 76.0f, CY + sinf(ang_h) * 76.0f, 4.0f, 20, 22, 26, 1.0f);
 
-    // Minute hand
-    draw_aa_rot_trapezoid(fb, ang_m, -22.0f, 126.0f, 4.2f, 2.6f, 3.0f, 4.5f, 0, 0, 0, 0.24f);
-    draw_aa_rot_trapezoid(fb, ang_m, -22.0f, 126.0f, 4.2f, 2.6f, 0.0f, 0.0f, 28, 30, 34, 1.0f);
-    draw_aa_rot_trapezoid(fb, ang_m, -14.0f, 120.0f, 1.2f, 0.7f, -0.7f, -0.7f, 92, 96, 104, 0.35f);
+    // Minute hand (long matte-black rounded)
+    draw_aa_rot_trapezoid(fb, ang_m, -16.0f, 118.0f, 3.8f, 3.2f, 2.0f, 3.0f, 0, 0, 0, 0.25f);
+    draw_aa_rot_trapezoid(fb, ang_m, -16.0f, 118.0f, 3.8f, 3.2f, 0.0f, 0.0f, 20, 22, 26, 1.0f);
+    draw_aa_circle(fb, CX + cosf(ang_m) * 118.0f, CY + sinf(ang_m) * 118.0f, 3.2f, 20, 22, 26, 1.0f);
 
-    // Festive crimson sweeping second hand
-    draw_aa_rot_trapezoid(fb, ang_s, -26.0f, 138.0f, 1.4f, 1.0f, 2.0f, 2.5f, 0, 0, 0, 0.20f);
-    draw_aa_rot_trapezoid(fb, ang_s, -26.0f, 138.0f, 1.4f, 1.0f, 0.0f, 0.0f, 214, 46, 46, 1.0f);
+    // Thin bright red second hand with tail
+    draw_aa_rot_trapezoid(fb, ang_s, -34.0f, 128.0f, 1.3f, 1.1f, 1.0f, 1.5f, 0, 0, 0, 0.20f);
+    draw_aa_rot_trapezoid(fb, ang_s, -34.0f, 128.0f, 1.3f, 1.1f, 0.0f, 0.0f, 218, 38, 38, 1.0f);
 
-    // Glossy 3D warm-gold center cap
-    draw_aa_circle(fb, CX + 1.5f, CY + 2.5f, 9.5f, 0, 0, 0, 0.24f);
-    draw_aa_circle(fb, CX, CY, 8.8f, 38, 32, 26, 1.0f);
-    draw_aa_circle(fb, CX, CY, 6.4f, 224, 180, 74, 1.0f);
-    draw_aa_circle(fb, CX - 1.8f, CY - 1.8f, 2.2f, 255, 240, 185, 0.80f);
+    // Small warm gold center cap
+    draw_aa_circle(fb, CX, CY, 6.2f, 24, 22, 20, 1.0f);
+    draw_aa_circle(fb, CX, CY, 4.5f, 226, 184, 78, 1.0f);
+    draw_aa_circle(fb, CX - 1.2f, CY - 1.2f, 1.6f, 255, 242, 185, 0.80f);
 }
